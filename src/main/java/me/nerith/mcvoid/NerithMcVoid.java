@@ -1,6 +1,5 @@
 package me.nerith.mcvoid;
 
-import io.papermc.paper.event.player.PlayerAttemptPickupItemEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -19,6 +18,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -260,8 +260,8 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
 
     /** Stops the normal pickup (when the inventory has space) and hides the firework instead. */
     @EventHandler
-    public void onPickup(PlayerAttemptPickupItemEvent e) {
-        Player p = e.getPlayer();
+    public void onPickup(EntityPickupItemEvent e) {
+        if (!(e.getEntity() instanceof Player p)) return;
         Item item = e.getItem();
         if (fireworkZone == null || !isFirework(item.getItemStack())) return;
         if (!fireworkZone.contains(p.getLocation())) return;
