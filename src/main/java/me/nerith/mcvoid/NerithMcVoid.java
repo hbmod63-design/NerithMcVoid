@@ -1,5 +1,6 @@
 package me.nerith.mcvoid;
 
+import io.papermc.paper.event.player.PlayerAttemptPickupItemEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -24,7 +25,6 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -229,11 +229,10 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
 
             if (in) {
                 inFireworkZone.add(id);
-                absorbInventory(p);
-                absorbNearbyItems(p);
+                absorbNearbyItems(p); // works even when the inventory is full
             } else if (was) {
                 inFireworkZone.remove(id);
-                release(p);
+                release(p); // drops only what was picked up inside the zone
             }
         }
 
@@ -248,23 +247,7 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
         stored.computeIfAbsent(p.getUniqueId(), k -> new ArrayList<>()).add(item.clone());
     }
 
-    private void absorbInventory(Player p) {
-        PlayerInventory inv = p.getInventory();
-        ItemStack[] contents = inv.getContents();
-        for (int i = 0; i < contents.length; i++) {
-            ItemStack it = contents[i];
-            if (isFirework(it)) {
-                store(p, it);
-                inv.setItem(i, null);
-            }
-        }
-        ItemStack cursor = p.getItemOnCursor();
-        if (isFirework(cursor)) {
-            store(p, cursor);
-            p.setItemOnCursor(null);
-        }
-    }
-
+    /** Picks up fireworks lying near the player inside the zone, even with a full inventory. */
     private void absorbNearbyItems(Player p) {
         for (Entity en : p.getNearbyEntities(1.5, 1.5, 1.5)) {
             if (en instanceof Item item && isFirework(item.getItemStack())
@@ -275,7 +258,21 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
         }
     }
 
-    /** Drops all hidden fireworks of the player on the ground at his position. */
+    /** Stops the normal pickup (when the inventory has space) and hides the firework instead. */
+    @EventHandler
+    public void onPickup(PlayerAttemptPickupItemEvent e) {
+        Player p = e.getPlayer();
+        Item item = e.getItem();
+        if (fireworkZone == null || !isFirework(item.getItemStack())) return;
+        if (!fireworkZone.contains(p.getLocation())) return;
+
+        e.setCancelled(true);
+        inFireworkZone.add(p.getUniqueId());
+        store(p, item.getItemStack());
+        item.remove();
+    }
+
+    /** Drops only the fireworks the player took inside the zone. */
     private void release(Player p) {
         List<ItemStack> list = stored.remove(p.getUniqueId());
         if (list == null || list.isEmpty()) return;
