@@ -1,0 +1,21 @@
+name: NerithMcVoid
+version: 1.0.0
+main: me.nerith.mcvoid.NerithMcVoid
+api-version: '1.21'
+author: Nerith
+description: Void zones, firework hiding and loot drop
+
+commands:
+  voidwand:
+    description: Get the selection wand
+  voidset:
+    description: Set the firework-hide zone from your selection
+  voiddie:
+    description: Set the instant-death void zone from your selection
+  voidlootdrop:
+    description: Set the location where loot from the void zone is moved to
+
+permissions:
+  nerithmcvoid.admin:
+    description: Use all NerithMcVoid commands
+    default: op
