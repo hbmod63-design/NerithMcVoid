@@ -25,6 +25,7 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -46,6 +47,7 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
 
     private final Map<UUID, Location[]> selections = new HashMap<>();
     private final Map<UUID, List<ItemStack>> stored = new HashMap<>();
+    private final Map<UUID, Integer> baseline = new HashMap<>();
     private final Set<UUID> inFireworkZone = new HashSet<>();
     private final Set<UUID> voidDeaths = new HashSet<>();
 
@@ -69,7 +71,6 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
 
     @Override
     public void onDisable() {
-        // Give back any hidden fireworks so nothing is lost on shutdown
         for (Player p : Bukkit.getOnlinePlayers()) {
             release(p);
         }
@@ -228,11 +229,18 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
             boolean was = inFireworkZone.contains(id);
 
             if (in) {
-                inFireworkZone.add(id);
-                absorbNearbyItems(p); // works even when the inventory is full
+                if (!was) {
+                    // just entered: remember how many fireworks he already had
+                    inFireworkZone.add(id);
+                    baseline.put(id, countFireworks(p));
+                } else {
+                    enforceZone(p);
+                }
+                absorbNearbyItems(p);
             } else if (was) {
                 inFireworkZone.remove(id);
-                release(p); // drops only what was picked up inside the zone
+                baseline.remove(id);
+                release(p); // drops only what was taken inside the zone
             }
         }
 
@@ -241,6 +249,48 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
 
     private boolean isFirework(ItemStack item) {
         return item != null && item.getType() == Material.FIREWORK_ROCKET;
+    }
+
+    private int countFireworks(Player p) {
+        int total = 0;
+        for (ItemStack it : p.getInventory().getContents()) {
+            if (isFirework(it)) total += it.getAmount();
+        }
+        return total;
+    }
+
+    /** Removes any fireworks gained after entering the zone (from any source). */
+    private void enforceZone(Player p) {
+        UUID id = p.getUniqueId();
+        int base = baseline.getOrDefault(id, 0);
+        int current = countFireworks(p);
+
+        if (current <= base) {
+            baseline.put(id, current); // he used some, lower the baseline
+            return;
+        }
+
+        int excess = current - base;
+        PlayerInventory inv = p.getInventory();
+        ItemStack[] contents = inv.getContents();
+
+        for (int i = contents.length - 1; i >= 0 && excess > 0; i--) {
+            ItemStack it = contents[i];
+            if (!isFirework(it)) continue;
+
+            int take = Math.min(excess, it.getAmount());
+            ItemStack part = it.clone();
+            part.setAmount(take);
+            store(p, part);
+
+            if (take >= it.getAmount()) {
+                inv.setItem(i, null);
+            } else {
+                it.setAmount(it.getAmount() - take);
+                inv.setItem(i, it);
+            }
+            excess -= take;
+        }
     }
 
     private void store(Player p, ItemStack item) {
@@ -258,7 +308,7 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
         }
     }
 
-    /** Stops the normal pickup (when the inventory has space) and hides the firework instead. */
+    /** Hides the firework instead of letting it enter the inventory. */
     @EventHandler
     public void onPickup(EntityPickupItemEvent e) {
         if (!(e.getEntity() instanceof Player p)) return;
@@ -267,7 +317,6 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
         if (!fireworkZone.contains(p.getLocation())) return;
 
         e.setCancelled(true);
-        inFireworkZone.add(p.getUniqueId());
         store(p, item.getItemStack());
         item.remove();
     }
@@ -289,6 +338,7 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
     public void onDeath(PlayerDeathEvent e) {
         Player p = e.getEntity();
         inFireworkZone.remove(p.getUniqueId());
+        baseline.remove(p.getUniqueId());
         release(p);
 
         if (voidDeaths.remove(p.getUniqueId())) {
@@ -300,6 +350,7 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
     public void onQuit(PlayerQuitEvent e) {
         Player p = e.getPlayer();
         inFireworkZone.remove(p.getUniqueId());
+        baseline.remove(p.getUniqueId());
         voidDeaths.remove(p.getUniqueId());
         release(p);
     }
@@ -327,7 +378,7 @@ public class NerithMcVoid extends JavaPlugin implements Listener, CommandExecuto
         if (lootLoc == null || !item.isValid()) return;
         if (item.getWorld().equals(lootLoc.getWorld())
                 && item.getLocation().distanceSquared(lootLoc) < 2.25) {
-            return; // already at the loot location
+            return;
         }
         item.teleport(lootLoc);
         item.setVelocity(new Vector(0, 0, 0));
